@@ -1,0 +1,12 @@
+{
+  "include": [
+    "README.md",
+    "docs/**/*.md",
+    ".github/workflows/*.yml"
+  ],
+  "exclude": [
+    "**/*.bak",
+    "**/*.bak/**",
+    "**/.legacy/**"
+  ]
+}

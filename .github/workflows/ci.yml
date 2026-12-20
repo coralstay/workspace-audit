@@ -1,0 +1,59 @@
+# ---
+# title: ci
+# description: workspace-audit 저장소의 비밀 유출 검사, 워크플로 린트, source-header 엄격 검사를 자동 실행하는 지속적 통합 워크플로
+# authors: [coralstay, ai-antigravity]
+# license: AGPL-3.0-only
+# status: draft
+# created_date: '2026-12-21'
+# updated_date: '2026-12-21'
+# ---
+# [왜] 감사 보고서 저장소 자체가 지속적 통합(Continuous Integration) 부재나 비밀 유출 문제를 되풀이하지 않도록 자동 검증한다.
+# [동작] gitleaks 전체 이력 검사, actionlint 워크플로 검사, 고정 커밋 source-header 엄격 검사를 푸시와 병합 요청마다 실행한다.
+# [확인] GitHub Actions ci 워크플로의 모든 단계가 종료 코드 0으로 통과해야 한다.
+# [한계] 마크다운 내부의 외부 URL 도달성이나 실시간 타 저장소 지표 드리프트는 자동 검사하지 않는다.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-audit-docs:
+    name: Verify Secrets, Workflow Syntax & Source Headers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks secret scan (full git history)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint GitHub Actions workflows (actionlint v1.7.12, SHA-256 verified)
+        run: |
+          ACTIONLINT_SHA256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          TARBALL="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz" -o "$TARBALL"
+          echo "${ACTIONLINT_SHA256}  ${TARBALL}" | sha256sum -c -
+          tar -xzf "$TARBALL" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
+
+      - name: Enforce source headers (pinned coralstay/source-header)
+        env:
+          SOURCE_HEADER_SHA: 50668710e84b64df1deec739dabde582f9eaf2df
+        run: |
+          git clone --quiet https://github.com/coralstay/source-header.git "$RUNNER_TEMP/source-header"
+          git -C "$RUNNER_TEMP/source-header" checkout --quiet "$SOURCE_HEADER_SHA"
+          python3 "$RUNNER_TEMP/source-header/source-header.py" lint --strict .
